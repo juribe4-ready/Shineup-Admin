@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { C, Card, Delta, Err, Loading, btn, selStyle, money, money1, pctS, hm, todayET, addDays, mondayOf, monthStart, monthEnd, addMonths, fmtShort, useApi, useIsMobile, useNames } from './shared'
 
 export type Nav = { from: string; to: string; property?: string; client?: string; origen?: string }
@@ -21,11 +21,45 @@ const tm = (t: string | null) => t ? new Date(t).toLocaleTimeString('en-US', { h
 const dow = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('es-ES', { weekday: 'short', timeZone: 'UTC' }).replace('.', '')
 const isVideo = (u: string) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(u)
 
-function Photo({ u, i }: { u: string; i: number }) {
+function Photo({ u, i, onOpen }: { u: string; i: number; onOpen?: (i: number) => void }) {
   const [bad, setBad] = useState(false)
-  const tile: React.CSSProperties = { height: 84, borderRadius: 9, background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#475569', textDecoration: 'none', overflow: 'hidden' }
+  const tile: React.CSSProperties = { height: 96, borderRadius: 9, background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#475569', textDecoration: 'none', overflow: 'hidden', cursor: 'pointer', border: 'none', padding: 0 }
   if (isVideo(u) || bad) return <a href={u} target="_blank" rel="noreferrer" style={tile}>{isVideo(u) ? 'Video' : 'Foto'} {i + 1}</a>
-  return <a href={u} target="_blank" rel="noreferrer" style={tile}><img src={u} alt={`foto ${i + 1}`} loading="lazy" onError={() => setBad(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></a>
+  return <button onClick={() => onOpen?.(i)} style={tile}><img src={u} alt={`foto ${i + 1}`} loading="lazy" onError={() => setBad(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></button>
+}
+
+// Panel lateral (escritorio) / hoja inferior (móvil) con TODAS las fotos de la limpieza elegida + visor
+function PhotoPanel({ v, mobile, onClose }: { v: any; mobile: boolean; onClose: () => void }) {
+  const [lb, setLb] = useState<number | null>(null)
+  const photos: string[] = v.photos || []
+  const imgs = photos.map((u, i) => ({ u, i })).filter(x => !isVideo(x.u))
+  useEffect(() => { setLb(null) }, [v.id])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (lb !== null) setLb(null); else onClose() } if (lb !== null && e.key === 'ArrowRight') setLb(x => x === null ? x : (x + 1) % photos.length); if (lb !== null && e.key === 'ArrowLeft') setLb(x => x === null ? x : (x - 1 + photos.length) % photos.length) }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [lb, photos.length])
+  const box: React.CSSProperties = mobile
+    ? { position: 'fixed', left: 0, right: 0, bottom: 0, maxHeight: '75vh', borderRadius: '16px 16px 0 0' }
+    : { position: 'fixed', top: 0, right: 0, bottom: 0, width: 440, maxWidth: '100vw' }
+  return <>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.35)', zIndex: 60 }} />
+    <div style={{ ...box, zIndex: 61, background: '#fff', boxShadow: '0 0 30px rgba(15,23,42,.25)', overflowY: 'auto', padding: 16 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <div style={{ flex: 1 }}><b style={{ fontSize: 15 }}>{v.property}</b><div style={{ fontSize: 12, color: C.muted }}>{fmtShort(v.date)} · {[v.squad, v.type, v.dur ? hm(v.dur) : ''].filter(Boolean).join(' · ')}</div>
+          <div style={{ fontSize: 12, color: C.slate, marginTop: 2 }}>Ingreso {money(v.price)}{v.margen !== null ? ` · Labor ${money(v.cost)} · Margen ${money(v.margen)}` : ''}</div></div>
+        <button onClick={onClose} style={{ ...btn(), height: 30 }}>Cerrar ✕</button>
+      </div>
+      <div style={{ fontSize: 12, color: C.muted, margin: '10px 0 6px' }}>{photos.length ? `${photos.length} foto${photos.length > 1 ? 's' : ''}/video${photos.length > 1 ? 's' : ''} de esta limpieza · toca para ampliar` : ''}</div>
+      {photos.length > 0 ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(120px,1fr))', gap: 6 }}>{photos.map((u: string, i: number) => <Photo key={u + i} u={u} i={i} onOpen={setLb} />)}</div>
+        : <div style={{ fontSize: 12.5, color: C.muted }}>Esta limpieza no tiene fotos guardadas.</div>}
+    </div>
+    {lb !== null && photos[lb] && !isVideo(photos[lb]) && <div onClick={() => setLb(null)} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(0,0,0,.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <img src={photos[lb]} alt={`foto ${lb + 1}`} style={{ maxWidth: '94vw', maxHeight: '88vh', objectFit: 'contain' }} />
+      <button onClick={e => { e.stopPropagation(); setLb((lb - 1 + photos.length) % photos.length) }} style={{ position: 'absolute', left: 10, top: '50%', background: 'rgba(255,255,255,.2)', color: '#fff', border: 'none', borderRadius: 99, width: 40, height: 40, fontSize: 20 }}>‹</button>
+      <button onClick={e => { e.stopPropagation(); setLb((lb + 1) % photos.length) }} style={{ position: 'absolute', right: 10, top: '50%', background: 'rgba(255,255,255,.2)', color: '#fff', border: 'none', borderRadius: 99, width: 40, height: 40, fontSize: 20 }}>›</button>
+      <div style={{ position: 'absolute', bottom: 14, color: '#fff', fontSize: 12 }}>{lb + 1} / {photos.length}{imgs.length !== photos.length ? ' (los videos se abren aparte)' : ''}</div>
+    </div>}
+  </>
 }
 
 function totals(vs: any[]) {
@@ -115,7 +149,7 @@ export default function HistoryView({ init, onBack, onDebug, backLabel }: { init
       </Card>}
 
       <Card style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ padding: '12px 14px 4px' }}><b style={{ fontSize: 14 }}>Limpiezas</b> <span style={{ fontSize: 12, color: C.muted }}>· {rows.length} en total{cur.data.total > all.length ? ` (se muestran las ${all.length} más recientes)` : ''}. Toca una fila para ver fotos.</span></div>
+        <div style={{ padding: '12px 14px 4px' }}><b style={{ fontSize: 14 }}>Limpiezas</b> <span style={{ fontSize: 12, color: C.muted }}>· {rows.length} en total{cur.data.total > all.length ? ` (se muestran las ${all.length} más recientes)` : ''}. Toca una fila para ver todas sus fotos.</span></div>
         {rows.length === 0 && <div style={{ padding: 16, fontSize: 13, color: C.muted }}>No hay limpiezas con este filtro. Cambia el periodo (arriba) o quita filtros.</div>}
         {mobile ? <div>{shown.map(v => <div key={v.id} onClick={() => setSelId(v.id === selId ? null : v.id)} style={{ padding: '10px 14px', borderTop: '1px solid #F1F5F9', background: v.id === selId ? C.primaryLight : 'transparent' }}>
           <div style={{ display: 'flex', gap: 8 }}><b style={{ textTransform: 'capitalize' }}>{dow(v.date)} {fmtShort(v.date)}</b><span style={{ flex: 1, color: C.primaryDark, fontWeight: 700 }}>{v.property}</span><b style={{ color: mgc(v.margen) }}>{v.margen === null ? '—' : money(v.margen)}</b></div>
@@ -132,10 +166,7 @@ export default function HistoryView({ init, onBack, onDebug, backLabel }: { init
               {rows.length > 0 && <tr style={{ background: C.bg, fontWeight: 700 }}><td style={td} colSpan={7}>Total ({T.n} terminadas)</td><td style={td}>{money(T.ing)}</td><td style={td}>{money(T.lab)}</td><td style={{ ...td, color: mgc(T.mg) }}>{money(T.mg)}</td><td style={td}>{pctS(T.pct)}</td><td style={td}>{money1(T.mgHH)}</td><td colSpan={3} /></tr>}</tbody></table></div>}
         {pages > 1 && <div style={{ display: 'flex', gap: 6, justifyContent: 'center', padding: 10, flexWrap: 'wrap' }}>{Array.from({ length: Math.min(pages, 12) }, (_, i) => i + 1).map(n => <button key={n} onClick={() => setPg(n)} style={{ ...btn(page === n), height: 28, padding: '0 10px' }}>{n}</button>)}{pages > 12 && <span style={{ fontSize: 12, color: C.muted, alignSelf: 'center' }}>… {pages}</span>}</div>}
       </Card>
-      {sel && <Card style={{ marginTop: 10, borderColor: '#C7D2FE' }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b style={{ fontSize: 14 }}>{sel.property} · {fmtShort(sel.date)}</b><span style={{ fontSize: 12, color: C.muted }}>{[sel.squad, sel.type, sel.dur ? hm(sel.dur) : ''].filter(Boolean).join(' · ')}</span><button onClick={() => setSelId(null)} style={{ ...btn(), marginLeft: 'auto', height: 30 }}>Cerrar ✕</button></div>
-        {sel.photos.length > 0 ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(110px,1fr))', gap: 6, marginTop: 8 }}>{sel.photos.map((u: string, i: number) => <Photo key={u + i} u={u} i={i} />)}</div> : <div style={{ fontSize: 12.5, color: C.muted, marginTop: 8 }}>Esta limpieza no tiene fotos guardadas.</div>}
-      </Card>}
+      {sel && <PhotoPanel v={sel} mobile={mobile} onClose={() => setSelId(null)} />}
       <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Labor = horas limpiando × costo/hora de los cleaners asignados (estimado por limpieza). Fila roja = labor mayor que el ingreso.</div>
     </>}
   </div>
