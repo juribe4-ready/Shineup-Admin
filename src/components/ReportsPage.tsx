@@ -3,10 +3,11 @@ import { C, Card, Seg } from './reports/shared'
 import MarginTab from './reports/MarginTab'
 import CompareTab from './reports/CompareTab'
 import RankTab from './reports/RankTab'
+import ProductividadTab from './reports/ProductividadTab'
 import type { Nav } from './reports/HistoryView'
 
-type Tab = 'margen' | 'comparar' | 'casas' | 'clientes'
-const TABS: [Tab, string][] = [['margen', 'Margen'], ['casas', 'Casas'], ['clientes', 'Clientes'], ['comparar', 'Comparar']]
+type Tab = 'margen' | 'productividad' | 'comparar' | 'casas' | 'clientes'
+const TABS: [Tab, string][] = [['margen', 'Margen'], ['productividad', 'Productividad'], ['casas', 'Casas'], ['clientes', 'Clientes'], ['comparar', 'Comparar']]
 
 export default function ReportsPage() {
   const [tab, setTab] = useState<Tab>('margen')
@@ -21,6 +22,7 @@ export default function ReportsPage() {
     </div>
     {showDbg && <Card style={{ marginBottom: 12, background: '#0F172A', border: 'none' }}><pre style={{ margin: 0, color: '#A7F3D0', fontSize: 11.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{dbg ? JSON.stringify(dbg, null, 2) : 'Aún no hay consultas.'}</pre></Card>}
     {tab === 'margen' && <MarginTab onDebug={setDbg} onGoDay={a => { setNav(a); setTab('casas') }} />}
+    {tab === 'productividad' && <ProductividadTab onDebug={setDbg} />}
     {tab === 'comparar' && <CompareTab onDebug={setDbg} />}
     {tab === 'casas' && <RankTab key="p" entity="property" onDebug={setDbg} nav={nav} clearNav={() => { setNav(null); setTab('margen') }} />}
     {tab === 'clientes' && <RankTab key="c" entity="client" onDebug={setDbg} />}
