@@ -2,6 +2,7 @@ const AIRTABLE_BASE = 'appBwnoxgyIXILe6M';
 const AIRTABLE_TOKEN = process.env.AIRTABLE_TOKEN;
 import { resolveRating } from './_lib/duration.js'
 import { handleReports } from './_lib/reports.js'
+import { handleCommandTree, handleMetas } from './_lib/commandTree.js'
 
 // Calcular número de semana ISO
 function getWeekNumber(date) {
@@ -579,7 +580,7 @@ async function handleScorecard(req, res) {
     return `W${isoWeekNum(bk.start)} · ${Number(bk.start.slice(8))}–${Number(bk.end.slice(8))} ${mon(bk.end)}`;
   };
 
-  const turnos = turnoRecs.map(r => ({ date: String(r.fields?.['Fecha'] || '').slice(0, 10), start: r.fields?.['Inicio'], end: r.fields?.['Fin'] })).filter(t => t.date && t.start && t.end);
+  const turnos = turnoRecs.map(r => ({ date: String(r.fields?.['Fecha'] || '').slice(0, 10), start: r.fields?.['Inicio'], end: r.fields?.['Fin'], sid: Array.isArray(r.fields?.['Persona']) ? r.fields['Persona'][0] : null })).filter(t => t.date && t.start && t.end);
   const lateDeltas = [];
   const overlapDays = (a, b, c, d) => { const s = a > c ? a : c, e = b < d ? b : d; return s > e ? 0 : Math.round((new Date(e + 'T12:00:00Z') - new Date(s + 'T12:00:00Z')) / 86400000) + 1; };
 
@@ -608,6 +609,8 @@ async function handleScorecard(req, res) {
     const sched = done.filter(c => c.sched && c.start);
     let late = 0; for (const c of sched) { const dm = (new Date(c.start) - new Date(c.sched)) / 60000; lateDeltas.push(dm); if (dm > 15) late++; }
     const tw = turnos.filter(t => t.date >= ua && t.date <= b);
+    const shiftLabor = tw.reduce((t, x) => t + Math.max(0, (new Date(x.end) - new Date(x.start)) / 3600000) * (x.sid && staff[x.sid] ? staff[x.sid].rate : 0), 0);
+    const revT = hasT ? withDur.filter(c => c.date >= ua).reduce((t, c) => t + c.price, 0) : 0;
     const shiftH = tw.reduce((t, x) => t + Math.max(0, (new Date(x.end) - new Date(x.start)) / 3600000), 0);
     const nInc = incRecs.filter(r => { const d = String(r.fields?.['Creation Date'] || '').slice(0, 10); return d >= a && d <= b; }).length;
     // traslado: hueco entre el fin de una casa y el inicio de la siguiente del mismo squad (mismos cleaners) el mismo dia, 
@@ -625,7 +628,9 @@ async function handleScorecard(req, res) {
       limpiezas: cs.length, terminadas: done.length, conTiempo: withDur.length,
       ingreso: r1(ingreso, 100), programado: r1(prog, 100),
       revHH: hh > 0 ? r1(rev / hh, 100) : null,
-      margenHH: hh > 0 ? r1((rev - labor) / hh, 100) : null,
+      // Margen/HH: labor real = horas de turno × Cost/Hour (igual que Field), solo desde que hay Turnos; antes, estimado por duración de limpiezas
+      margenHH: hasT && shiftLabor > 0 && hhT > 0 ? r1((revT - shiftLabor) / hhT, 100) : (hh > 0 ? r1((rev - labor) / hh, 100) : null),
+      laborTurnos: hasT ? r1(shiftLabor, 100) : null,
       util: hasT && capT > 0 && shiftH > 0 ? r1(shiftH / (CAP_HOURS_PER_CLEANER * capT) * 100) : null,
       carga: capUnits > 0 ? r1(hh / (CAP_HOURS_PER_CLEANER * capUnits) * 100) : null,
       hhFact: r1(hh, 10), cleaners: cleanersAll.size, capacidadH: Math.round(CAP_HOURS_PER_CLEANER * capUnits),
@@ -807,6 +812,8 @@ export default async function handler(req, res) {
   if (action === 'casaHist') return handleCasaHist(req, res);
   if (action === 'cascadeData') return handleCascadeData(req, res);
   if (action === 'notion') return handleNotion(req, res);
+  if (action === 'commandTree') return handleCommandTree(req, res);
+  if (action === 'metas') return handleMetas(req, res);
   if (action === 'shiftsDay' || action === 'shiftSave' || action === 'shiftAdd' || action === 'laborRange' || action === 'shiftsRange' || action === 'scorecard') return handleShifts(req, res, action);
   
   // Router para diferentes acciones
