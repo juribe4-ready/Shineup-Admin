@@ -2,7 +2,7 @@ const AIRTABLE_BASE = 'appBwnoxgyIXILe6M';
 const AIRTABLE_TOKEN = process.env.AIRTABLE_TOKEN;
 import { resolveRating } from './_lib/duration.js'
 import { handleReports } from './_lib/reports.js'
-import { handleCommandTree, handleMetas } from './_lib/commandTree.js'
+import { handleCommandTree, handleMetas, handleCommandDetail } from './_lib/commandTree.js'
 
 // Calcular número de semana ISO
 function getWeekNumber(date) {
@@ -814,6 +814,7 @@ export default async function handler(req, res) {
   if (action === 'notion') return handleNotion(req, res);
   if (action === 'commandTree') return handleCommandTree(req, res);
   if (action === 'metas') return handleMetas(req, res);
+  if (action === 'commandDetail') return handleCommandDetail(req, res);
   if (action === 'shiftsDay' || action === 'shiftSave' || action === 'shiftAdd' || action === 'laborRange' || action === 'shiftsRange' || action === 'scorecard') return handleShifts(req, res, action);
   
   // Router para diferentes acciones
