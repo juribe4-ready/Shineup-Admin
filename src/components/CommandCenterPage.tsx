@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import CommandToday from './CommandToday'
 import { squadTravel, fmtMin } from './travel'
 
 const C = { primary: '#6366F1', ink: '#0F172A', slate: '#475569', muted: '#94A3B8', border: '#E2E8F0', bg: '#F8FAFC', white: '#FFFFFF', green: '#059669', red: '#DC2626', amber: '#B45309', greenBg: '#ECFDF5', redBg: '#FEF2F2', amberBg: '#FFFBEB' }
@@ -12,7 +11,7 @@ const jget = async (url: string) => { try { const r = await fetch(url); return r
 const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
 
 type Kind = 'h' | 'pct' | '$' | 'min'
-type Row = { key: string; label: string; tip: string; kind: Kind; dir: 'up' | 'down' | null; lvl: 0 | 1; get: (p: any) => number | null; meta?: string; group?: string }
+type Row = { fx?: [string, string, string, string]; key: string; label: string; tip: string; kind: Kind; dir: 'up' | 'down' | null; lvl: 0 | 1; get: (p: any) => number | null; meta?: string; group?: string }
 const S = (k: string) => (p: any) => p?.sums?.[k] ?? null
 const R = (k: string) => (p: any) => p?.r?.[k] ?? null
 const ROWS: Row[] = [
@@ -20,20 +19,27 @@ const ROWS: Row[] = [
   { key: 'turno', label: 'De turno', tip: 'Horas pagadas: de Inicio a Fin en Turnos', kind: 'h', dir: null, lvl: 1, get: S('turno') },
   { key: 'limp', label: 'Limpiando', tip: 'Horas-persona dentro de una casa (Start→End × cleaners)', kind: 'h', dir: 'up', lvl: 1, get: S('limp') },
   { key: 'std', label: 'Estándar', tip: 'Horas que “debía” tomar lo ya terminado (Labor de la propiedad)', kind: 'h', dir: null, lvl: 1, get: S('std') },
-  { group: 'RATIOS · qué tan bien las usas', key: 'util', label: 'Utilización', tip: 'De turno ÷ Disponible — ¿pagas turno completo?', kind: 'pct', dir: 'up', lvl: 0, get: R('util'), meta: 'utilizacion' },
-  { key: 'carga', label: 'Carga', tip: 'Limpiando ÷ Disponible — ¿llenaste las horas?', kind: 'pct', dir: 'up', lvl: 0, get: R('carga'), meta: 'carga' },
-  { key: 'productivo', label: 'Productivo', tip: 'Limpiando ÷ De turno — del turno pagado, cuánto es limpieza', kind: 'pct', dir: 'up', lvl: 1, get: R('productivo'), meta: 'productivo' },
-  { key: 'ritmo', label: 'Ritmo', tip: 'Limpiando ÷ Estándar — 100% = a tiempo; más = más lento', kind: 'pct', dir: 'down', lvl: 1, get: R('ritmo'), meta: 'ritmo' },
+  { group: 'RATIOS · qué tan bien las usas', fx: ['De turno','Disponible','turno','disp'], key: 'util', label: 'Utilización', tip: 'De turno ÷ Disponible — ¿pagas turno completo?', kind: 'pct', dir: 'up', lvl: 0, get: R('util'), meta: 'utilizacion' },
+  { fx: ['Limpiando','Disponible','limp','disp'], key: 'carga', label: 'Carga', tip: 'Limpiando ÷ Disponible — ¿llenaste las horas?', kind: 'pct', dir: 'up', lvl: 0, get: R('carga'), meta: 'carga' },
+  { fx: ['Limpiando','De turno','limp','turno'], key: 'productivo', label: 'Productivo', tip: 'Limpiando ÷ De turno — del turno pagado, cuánto es limpieza', kind: 'pct', dir: 'up', lvl: 1, get: R('productivo'), meta: 'productivo' },
+  { fx: ['Limpiando (terminadas)','Estándar','limpStd','std'], key: 'ritmo', label: 'Ritmo', tip: 'Limpiando ÷ Estándar — 100% = a tiempo; más = más lento', kind: 'pct', dir: 'down', lvl: 1, get: R('ritmo'), meta: 'ritmo' },
   { key: 'trasSS', label: 'Traslado STR→STR', tip: 'Hueco entre dos casas STR seguidas del mismo squad', kind: 'min', dir: 'down', lvl: 1, get: R('trasladoSS'), meta: 'traslado_str' },
-  { group: 'PRECIO · cuánto cobras por hora', key: 'phhs', label: 'Precio por HH estándar', tip: 'Ingreso ÷ Estándar — lo que cobras, sin culpar al ritmo', kind: '$', dir: 'up', lvl: 0, get: R('precioHHStd') },
-  { key: 'revhh', label: 'Revenue / HH', tip: 'Ingreso ÷ Limpiando — North Star', kind: '$', dir: 'up', lvl: 1, get: R('revHH'), meta: 'rev_hh' },
+  { group: 'PRECIO · cuánto cobras por hora', fx: ['Ingreso (terminadas)','Estándar','ingStd','std'], key: 'phhs', label: 'Precio por HH estándar', tip: 'Ingreso ÷ Estándar — lo que cobras, sin culpar al ritmo', kind: '$', dir: 'up', lvl: 0, get: R('precioHHStd') },
+  { fx: ['Ingreso (terminadas)','Limpiando (terminadas)','revDone','limpDone'], key: 'revhh', label: 'Revenue / HH', tip: 'Ingreso ÷ Limpiando — North Star', kind: '$', dir: 'up', lvl: 1, get: R('revHH'), meta: 'rev_hh' },
   { group: 'DINERO · lo que queda', key: 'ing', label: 'Ingreso', tip: 'Price de limpiezas Done hasta esta hora', kind: '$', dir: 'up', lvl: 0, get: S('ingreso') },
   { key: 'labor', label: 'Labor', tip: 'Σ horas de turno × Cost/Hour de cada cleaner, hasta esta hora', kind: '$', dir: 'down', lvl: 1, get: S('labor') },
   { key: 'margen', label: 'Margen', tip: 'Ingreso − Labor', kind: '$', dir: 'up', lvl: 0, get: R('margen') },
-  { key: 'revpah', label: 'Ingreso por hora disponible', tip: 'Ingreso ÷ Disponible (revPAH)', kind: '$', dir: 'up', lvl: 1, get: R('revPAH') },
-  { key: 'mpah', label: 'Margen por hora disponible', tip: 'Margen ÷ Disponible', kind: '$', dir: 'up', lvl: 1, get: R('margenPAH') },
+  { fx: ['Ingreso','Disponible','ingreso','disp'], key: 'revpah', label: 'Ingreso por hora disponible', tip: 'Ingreso ÷ Disponible (revPAH)', kind: '$', dir: 'up', lvl: 1, get: R('revPAH') },
+  { fx: ['Margen','Disponible','margen','disp'], key: 'mpah', label: 'Margen por hora disponible', tip: 'Margen ÷ Disponible', kind: '$', dir: 'up', lvl: 1, get: R('margenPAH') },
 ]
 
+const numTxt = (p: any, r: Row) => {
+  if (!p || !r.fx) return null
+  const g = (k: string) => k === 'margen' ? p.sums.ingreso - p.sums.labor : p.sums[k]
+  const a = g(r.fx[2]), b = g(r.fx[3]); const money$ = ['ingStd', 'revDone', 'ingreso', 'margen'].includes(r.fx[2])
+  const f = (v: number, d: boolean) => d ? `$${Math.round(v).toLocaleString('en-US')}` : `${v.toFixed(1)} h`
+  return `${f(a, money$)} ÷ ${f(b, ['ingStd', 'revDone', 'ingreso', 'margen'].includes(r.fx[3]))}`.replace(/(\d) h ÷/, '$1 ÷')
+}
 const fmtV = (v: number | null, k: Kind, p = false) => {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—'
   if (k === 'pct') return `${Math.round(v * 100)}%`
@@ -67,7 +73,6 @@ export default function CommandCenterPage({ onNavigate }: { onNavigate?: (p: any
   const [owed, setOwed] = useState<any>(null)
   const [inc, setInc] = useState<number | null>(null)
   const [notion, setNotion] = useState<any>(null)
-  const [showDetail, setShowDetail] = useState(false)
   const [showDebug, setShowDebug] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [tick, setTick] = useState(0)
@@ -169,10 +174,10 @@ export default function CommandCenterPage({ onNavigate }: { onNavigate?: (p: any
                   <Fragment key={r.key}>
                     {r.group && <tr key={r.key + 'g'}><td colSpan={8} style={{ padding: '8px 10px 4px', fontSize: 10, fontWeight: 700, color: C.muted, letterSpacing: '.05em', background: '#FBFCFE', borderTop: '1px solid #F1F5F9' }}>{r.group}</td></tr>}
                     <tr key={r.key}>
-                      <td title={r.tip} style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: C.white, paddingLeft: r.lvl ? 26 : 10, fontWeight: big ? 700 : 500, color: big ? C.ink : C.slate, cursor: 'help' }}>{r.lvl ? '└ ' : ''}{r.label}</td>
-                      <td style={{ ...td, fontWeight: 700, fontSize: big ? 15 : 13 }}>{pa ? <span style={{ background: pa.bg, color: pa.c, padding: '1px 8px', borderRadius: 99 }}>{fmtV(a, r.kind)}</span> : (tree ? fmtV(a, r.kind) : '…')}</td>
+                      <td title={r.tip} style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: C.white, paddingLeft: r.lvl ? 26 : 10, fontWeight: big ? 700 : 500, color: big ? C.ink : C.slate, cursor: 'help' }}>{r.lvl ? '└ ' : ''}{r.label}{r.fx && <div style={{ fontSize: 10, fontWeight: 400, color: C.muted }}>{r.fx[0]} ÷ {r.fx[1]}</div>}</td>
+                      <td style={{ ...td, fontWeight: 700, fontSize: big ? 15 : 13 }}>{pa ? <span style={{ background: pa.bg, color: pa.c, padding: '1px 8px', borderRadius: 99 }}>{fmtV(a, r.kind)}</span> : (tree ? fmtV(a, r.kind) : '…')}{tree && r.fx && <div style={{ fontSize: 10, fontWeight: 400, color: C.muted }}>{numTxt(tree.hoy, r)}</div>}</td>
                       <td style={{ ...td, color: dA.c, fontSize: 12 }}>{dA.t}</td>
-                      <td style={{ ...td, fontWeight: 700, fontSize: big ? 15 : 13, borderLeft: '1px solid #E2E8F0' }}>{pw ? <span style={{ background: pw.bg, color: pw.c, padding: '1px 8px', borderRadius: 99 }}>{fmtV(w, r.kind)}</span> : (tree ? fmtV(w, r.kind) : '…')}</td>
+                      <td style={{ ...td, fontWeight: 700, fontSize: big ? 15 : 13, borderLeft: '1px solid #E2E8F0' }}>{pw ? <span style={{ background: pw.bg, color: pw.c, padding: '1px 8px', borderRadius: 99 }}>{fmtV(w, r.kind)}</span> : (tree ? fmtV(w, r.kind) : '…')}{tree && r.fx && <div style={{ fontSize: 10, fontWeight: 400, color: C.muted }}>{numTxt(tree.sem, r)}</div>}</td>
                       <td style={{ ...td, color: dB.c, fontSize: 12 }}>{dB.t}</td>
                       <td style={{ ...td, color: dC.c, fontSize: 12 }}>{dC.t}</td>
                       <td style={{ ...td, borderLeft: '1px solid #E2E8F0', color: C.slate, fontSize: 12 }}>{m ? `${m.dir === 'down' ? '≤' : '≥'} ${fmtV(m.v, r.kind)}` : r.meta ? <span style={{ color: C.muted }} title="Falta definirla en Notion (METAS)">sin meta</span> : ''}</td>
@@ -240,9 +245,6 @@ export default function CommandCenterPage({ onNavigate }: { onNavigate?: (p: any
           )}</div>
       </div>
       <button onClick={() => go('scorecard')} style={{ ...link, alignSelf: 'flex-start' }}>Ver el Scorecard completo →</button>
-
-      <button onClick={() => setShowDetail(v => !v)} style={{ ...card, textAlign: 'left', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: C.ink }}>{showDetail ? '▾' : '▸'} Detalle por periodo (Día · Semana · Mes · YTD)</button>
-      {showDetail && <CommandToday onRefresh={() => setTick(t => t + 1)} />}
 
       <button onClick={() => setShowDebug(v => !v)} style={{ ...link, alignSelf: 'flex-start', color: C.slate }}>{showDebug ? '▾' : '▸'} Debug</button>
       {showDebug && <pre style={{ background: C.ink, color: '#E2E8F0', padding: 12, borderRadius: 10, fontSize: 12, overflowX: 'auto' }}>{JSON.stringify({
