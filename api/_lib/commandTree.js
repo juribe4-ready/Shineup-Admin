@@ -35,10 +35,11 @@ function etMs(date, h, m) {
 }
 const clockET = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return { h: +p.hour, m: +p.minute }; };
 
-const ZERO = () => ({ disp: 0, turno: 0, limp: 0, std: 0, limpStd: 0, ingStd: 0, ingreso: 0, revDone: 0, limpDone: 0, labor: 0, nDone: 0, nCasas: 0, nTurnos: 0,
-  gapAll: 0, nGapAll: 0, gapSS: 0, nGapSS: 0, seg: { STR: { ing: 0, limp: 0, n: 0 }, Relleno: { ing: 0, limp: 0, n: 0 }, Deep: { ing: 0, limp: 0, n: 0 } } });
+const SEG2 = () => ({ ing: 0, limp: 0, std: 0, limpStd: 0, ingStd: 0, revDone: 0, limpDone: 0, n: 0 });
+const ZERO = () => ({ disp: 0, turno: 0, limp: 0, std: 0, limpStd: 0, ingStd: 0, ingreso: 0, revDone: 0, limpDone: 0, labor: 0, nDone: 0, nDoneStd: 0, nCasas: 0, nTurnos: 0,
+  gapAll: 0, nGapAll: 0, gapSS: 0, nGapSS: 0, s2: { STR: SEG2(), Relleno: SEG2() } });
 function addInto(t, s) {
-  for (const k of Object.keys(t)) { if (k === 'seg') { for (const g of Object.keys(t.seg)) for (const f of Object.keys(t.seg[g])) t.seg[g][f] += s.seg[g][f]; } else t[k] += s[k]; }
+  for (const k of Object.keys(t)) { if (typeof t[k] === 'object') addInto(t[k], s[k]); else t[k] += s[k]; }
   return t;
 }
 const div = (a, b) => (b > 0 ? a / b : null);
@@ -48,6 +49,10 @@ function ratios(s) {
     util: div(s.turno, s.disp), carga: div(s.limp, s.disp), productivo: div(s.limp, s.turno), ritmo: div(s.limpStd, s.std),
     precioHHStd: div(s.ingStd, s.std), revHH: div(s.revDone, s.limpDone), margen, revPAH: div(s.ingreso, s.disp), margenPAH: div(margen, s.disp),
     traslado: div(s.gapAll, s.nGapAll), trasladoSS: div(s.gapSS, s.nGapSS),
+    rend: div(s.std, s.limpStd), tarifa: div(s.labor, s.turno),
+    // Precio por hora estándar = North Star ÷ Rendimiento (el estándar de casas sin estándar se estima con el ritmo de las demás)
+    precioEst: (div(s.revDone, s.limpDone) !== null && div(s.std, s.limpStd) !== null) ? div(s.revDone, s.limpDone) / div(s.std, s.limpStd) : null,
+    cobertura: div(s.nDoneStd, s.nDone),
   };
 }
 
@@ -57,7 +62,7 @@ function dayCalc(date, cut, cl, sh, rate, dbg) {
   for (const t of sh.filter(x => x.date === date)) {
     const st = Date.parse(t.start); if (!(st <= cut)) continue;
     let en = t.end ? Date.parse(t.end) : NaN;
-    if (isNaN(en)) { if (date === todayET()) en = now; else { dbg.openPast++; continue; } }
+    if (isNaN(en)) { if (date === todayET() && !isNaN(cut) && cut !== Infinity) en = now; else { dbg.openPast++; continue; } }
     const eff = Math.min(en, cut);
     const turnoH = Math.max(0, eff - st) / 3600000;
     const dispH = Math.max(turnoH, (Math.min(cut === Infinity ? st + SHIFT_H * 3600000 : cut, st + SHIFT_H * 3600000) - st) / 3600000);
@@ -71,11 +76,11 @@ function dayCalc(date, cut, cl, sh, rate, dbg) {
     const e = Math.min(endMs ?? (cut === Infinity ? st : cut), cut);
     const h = Math.max(0, e - st) / 3600000; if (h <= 0 || h >= 16) continue;
     const hh = h * c.n; s.limp += hh; s.nCasas++;
-    const g = s.seg[c.seg]; g.limp += hh;
+    const k2 = c.seg === 'STR' ? 'STR' : 'Relleno'; const g = s.s2[k2]; g.limp += hh;
     if (c.done && endMs !== null && endMs <= cut) {
       s.nDone++; s.ingreso += c.price; g.ing += c.price; g.n++;
-      s.revDone += c.price; s.limpDone += hh;
-      if (c.std > 0) { s.std += c.std; s.limpStd += hh; s.ingStd += c.price; }
+      s.revDone += c.price; s.limpDone += hh; g.revDone += c.price; g.limpDone += hh;
+      if (c.std > 0) { s.std += c.std; s.limpStd += hh; s.ingStd += c.price; s.nDoneStd++; g.std += c.std; g.limpStd += hh; g.ingStd += c.price; }
     }
     if (c.ids.length && endMs !== null) (groups[[...c.ids].sort().join('+')] ||= []).push({ ...c, st, endMs });
   }
@@ -92,7 +97,9 @@ function dayCalc(date, cut, cl, sh, rate, dbg) {
 
 export async function handleCommandTree(req, res) {
   try {
-    const today = todayET(); const nowMs = Date.now(); const ck = clockET(nowMs);
+    const real = todayET(); const q = String(req.query?.date || '');
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= real ? q : real; const live = today === real;
+    const nowMs = Date.now(); const ck = clockET(nowMs);
     const mon = mondayOf(today); const wd = Math.round((new Date(today + 'T12:00:00Z') - new Date(mon + 'T12:00:00Z')) / 86400000);
     const from = dAdd(mon, -35);
     const cf = encodeURIComponent(`AND(IS_AFTER({Date},'${dAdd(from, -1)}'),IS_BEFORE({Date},'${dAdd(today, 1)}'))`);
@@ -123,7 +130,7 @@ export async function handleCommandTree(req, res) {
     const dbg = { cleanings: cl.length, turnos: sh.length, openPast: 0, nowET: `${String(ck.h).padStart(2, '0')}:${String(ck.m).padStart(2, '0')}`, sinTarifa: noRate.size };
 
     // "a la misma hora": el día D cortado al reloj de ahora
-    const cutOf = (d) => (d === today ? nowMs : etMs(d, ck.h, ck.m));
+    const cutOf = (d) => (!live ? Infinity : d === real ? nowMs : etMs(d, ck.h, ck.m));
     const period = (days) => { // days: [{date, clip}]
       const sum = ZERO();
       for (const x of days) addInto(sum, dayCalc(x.date, x.clip ? cutOf(x.date) : Infinity, cl, sh, rate, dbg));
@@ -148,7 +155,7 @@ export async function handleCommandTree(req, res) {
       weekLabels.push(m);
       for (const k of Object.keys(spark)) spark[k].push(k === 'ingreso' ? p.sums.ingreso : p.r[k]);
     }
-    return res.status(200).json({ today, nowET: dbg.nowET, weekday: wd, hoy, sem, semPas, p4w, p4d, spark, weekLabels, shiftH: SHIFT_H, debug: dbg,
+    return res.status(200).json({ today, live, nowET: dbg.nowET, weekday: wd, hoy, sem, semPas, p4w, p4d, spark, weekLabels, shiftH: SHIFT_H, debug: dbg,
       notas: { disponible: 'por turno: desde que abre hasta ahora (máx. 8 h), nunca menos que el turno', labor: 'Σ horas de turno × Cost/Hour de cada cleaner (Turnos), hasta la hora actual', hoyAlaHora: 'los días de comparación se cortan a la misma hora del reloj' } });
   } catch (e) { return res.status(200).json({ error: e.message }); }
 }
@@ -186,4 +193,46 @@ export async function handleMetas(req, res) {
     out.rows = n; out.source = 'notion';
   } catch (e) { out.error = e.message; }
   return res.status(200).json(out);
+}
+
+// ───────── Detalle al tocar STR / Relleno: las casas del periodo, de más lenta a más rápida ─────────
+export async function handleCommandDetail(req, res) {
+  try {
+    const real = todayET(); const q = String(req.query?.date || '');
+    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= real ? q : real; const live = asOf === real;
+    const seg = req.query?.seg === 'STR' ? 'STR' : 'Relleno';
+    const scope = req.query?.scope === 'hoy' ? 'hoy' : 'sem';
+    const from = scope === 'hoy' ? asOf : mondayOf(asOf);
+    const ck = clockET(Date.now());
+    const cut = !live ? Infinity : etMs(asOf, ck.h, ck.m);
+    const cf = encodeURIComponent(`AND(IS_AFTER({Date},'${dAdd(from, -1)}'),IS_BEFORE({Date},'${dAdd(asOf, 1)}'))`);
+    const fields = ['Date', 'Status', 'Price', 'Start Time', 'End Time', 'Assigned Staff', 'Labor (from Property)', 'Cleaning Type Text', '#Cleaners', 'Property Text', 'ClosingMediaURLs', 'Photos & Videos'].map(x => `fields[]=${encodeURIComponent(x)}`).join('&');
+    const [recs, staffRecs] = await Promise.all([
+      all(`${AT}/tblabOdNknnjrYUU1?${fields}&filterByFormula=${cf}`, 100),
+      all(`${AT}/tblgHwN1wX6u3ZtNY?fields[]=Name&fields[]=Role`),
+    ]);
+    const name = {}, isCl = {};
+    for (const r of staffRecs) { name[r.id] = String(r.fields?.Name || '').split(' ')[0]; isCl[r.id] = String(r.fields?.Role || '').toLowerCase().includes('cleaner'); }
+    const urlsOf = (f) => { let m = f['ClosingMediaURLs'] ? String(f['ClosingMediaURLs']).split('\n').map(u => u.trim()).filter(Boolean) : []; if (!m.length && Array.isArray(f['Photos & Videos'])) m = f['Photos & Videos'].filter(p => p && p.url).map(p => p.url); return m; };
+    const rows = [];
+    for (const r of recs) {
+      const f = r.fields || {}; const date = String(f['Date'] || '').slice(0, 10);
+      if (!date || f['Status'] === 'Cancelled' || !f['Start Time']) continue;
+      const k2 = segOf(f['Cleaning Type Text']) === 'STR' ? 'STR' : 'Relleno'; if (k2 !== seg) continue;
+      const st = Date.parse(f['Start Time']); if (!(st <= cut)) continue;
+      const en = f['End Time'] ? Date.parse(f['End Time']) : null;
+      const ids = (Array.isArray(f['Assigned Staff']) ? f['Assigned Staff'] : []).filter(id => isCl[id]);
+      const n = ids.length || Number(f['#Cleaners']) || 1;
+      const lab = Array.isArray(f['Labor (from Property)']) ? f['Labor (from Property)'][0] : f['Labor (from Property)'];
+      const std = (Number(lab) || 0) / 60; const done = f['Status'] === 'Done' && en !== null && en <= cut;
+      const realH = Math.max(0, Math.min(en ?? cut, cut === Infinity ? (en ?? st) : cut) - st) / 3600000 * n;
+      if (!(realH > 0) || realH > 16 * n) continue;
+      const price = Number(f['Price']) || 0;
+      rows.push({ id: r.id, property: f['Property Text'] || 'Casa', date, type: f['Cleaning Type Text'] || '', squad: ids.map(i => name[i]).filter(Boolean).sort().join(' + '), n,
+        std: std > 0 ? Math.round(std * 100) / 100 : null, real: Math.round(realH * 100) / 100, rend: done && std > 0 ? std / realH : null, price, hh: done ? price / realH : null,
+        done, status: f['Status'] || '', photos: urlsOf(f), start: f['Start Time'], end: f['End Time'] || null });
+    }
+    rows.sort((a, b) => (a.rend ?? 9) - (b.rend ?? 9));
+    return res.status(200).json({ seg, scope, from, to: asOf, rows });
+  } catch (e) { return res.status(200).json({ error: e.message, rows: [] }); }
 }
