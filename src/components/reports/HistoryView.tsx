@@ -21,7 +21,7 @@ const tm = (t: string | null) => t ? new Date(t).toLocaleTimeString('en-US', { h
 const dow = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('es-ES', { weekday: 'short', timeZone: 'UTC' }).replace('.', '')
 const isVideo = (u: string) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(u)
 
-function Photo({ u, i, onOpen }: { u: string; i: number; onOpen?: (i: number) => void }) {
+export function Photo({ u, i, onOpen }: { u: string; i: number; onOpen?: (i: number) => void }) {
   const [bad, setBad] = useState(false)
   const tile: React.CSSProperties = { height: 96, borderRadius: 9, background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#475569', textDecoration: 'none', overflow: 'hidden', cursor: 'pointer', border: 'none', padding: 0 }
   if (isVideo(u) || bad) return <a href={u} target="_blank" rel="noreferrer" style={tile}>{isVideo(u) ? 'Video' : 'Foto'} {i + 1}</a>
@@ -29,7 +29,7 @@ function Photo({ u, i, onOpen }: { u: string; i: number; onOpen?: (i: number) =>
 }
 
 // Panel lateral (escritorio) / hoja inferior (móvil) con TODAS las fotos de la limpieza elegida + visor
-function PhotoPanel({ v, mobile, onClose }: { v: any; mobile: boolean; onClose: () => void }) {
+export function PhotoPanel({ v, mobile, onClose }: { v: any; mobile: boolean; onClose: () => void }) {
   const [lb, setLb] = useState<number | null>(null)
   const photos: string[] = v.photos || []
   const imgs = photos.map((u, i) => ({ u, i })).filter(x => !isVideo(x.u))
