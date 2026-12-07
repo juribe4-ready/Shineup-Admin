@@ -160,14 +160,20 @@ export default function HistoryView({ init, onBack, onDebug, backLabel }: { init
               return <tr key={v.id} onClick={() => setSelId(on ? null : v.id)} style={{ borderTop: '1px solid #F1F5F9', cursor: 'pointer', background: on ? C.primaryLight : v.margen !== null && v.margen < 0 ? '#FEF2F2' : 'transparent' }}>
                 <td style={{ ...td, fontWeight: 700 }}><span style={{ textTransform: 'capitalize' }}>{dow(v.date)}</span> {fmtShort(v.date)}</td><td style={{ ...td, fontWeight: 700, color: C.primaryDark }}>{v.property}</td><td style={{ ...td, color: C.slate }}>{v.client || '—'}</td>
                 <td style={td}>{v.squad || '—'}</td><td style={td}>{v.n}</td><td style={td}>{v.start ? `${tm(v.start)}–${tm(v.end)}` : tm(v.sched) || '—'}</td><td style={td}>{v.dur ? hm(v.dur) : '—'}</td>
-                <td style={td}>{money(v.price)}</td><td style={td}>{v.margen === null ? '—' : money(v.cost)}</td><td style={{ ...td, fontWeight: 700, color: mgc(v.margen) }}>{v.margen === null ? '—' : money(v.margen)}</td>
+                <td style={td}>{money(v.price)}</td><td style={td}>{v.margen === null ? '—' : money(v.cost)}{v.src === 'turnos' && v.margen !== null ? <span title="Labor del día según Turnos" style={{ color: C.primaryDark }}> ●</span> : null}</td><td style={{ ...td, fontWeight: 700, color: mgc(v.margen) }}>{v.margen === null ? '—' : money(v.margen)}</td>
                 <td style={td}>{v.margen === null || !v.price ? '—' : pctS(v.margen / v.price * 100)}</td><td style={td}>{hh ? money1(v.margen / hh) : '—'}</td><td style={td}>{v.origen === 'turno' ? <b style={{ color: C.green }}>Turno</b> : 'Otro'}</td><td style={td}>{v.photos.length ? `${v.photos.length}` : '—'}</td>
                 <td style={td}><span style={{ fontSize: 10, fontWeight: 700, borderRadius: 999, padding: '2px 8px', background: v.status === 'Done' ? C.greenBg : C.amberBg, color: v.status === 'Done' ? C.green : C.amber }}>{v.status === 'Done' ? 'Terminada' : v.status}</span></td></tr> })}
               {rows.length > 0 && <tr style={{ background: C.bg, fontWeight: 700 }}><td style={td} colSpan={7}>Total ({T.n} terminadas)</td><td style={td}>{money(T.ing)}</td><td style={td}>{money(T.lab)}</td><td style={{ ...td, color: mgc(T.mg) }}>{money(T.mg)}</td><td style={td}>{pctS(T.pct)}</td><td style={td}>{money1(T.mgHH)}</td><td colSpan={3} /></tr>}</tbody></table></div>}
         {pages > 1 && <div style={{ display: 'flex', gap: 6, justifyContent: 'center', padding: 10, flexWrap: 'wrap' }}>{Array.from({ length: Math.min(pages, 12) }, (_, i) => i + 1).map(n => <button key={n} onClick={() => setPg(n)} style={{ ...btn(page === n), height: 28, padding: '0 10px' }}>{n}</button>)}{pages > 12 && <span style={{ fontSize: 12, color: C.muted, alignSelf: 'center' }}>… {pages}</span>}</div>}
       </Card>
       {sel && <PhotoPanel v={sel} mobile={mobile} onClose={() => setSelId(null)} />}
-      <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Labor = horas limpiando × costo/hora de los cleaners asignados (estimado por limpieza). Fila roja = labor mayor que el ingreso.</div>
+      <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Labor = horas limpiando × costo/hora de los cleaners asignados (estimado por limpieza). Si el día tiene Turnos (●), el labor es el costo de TODAS las horas de turno de ese día repartido entre las limpiezas terminadas del día. Fila roja = labor mayor que el ingreso.</div>
+      {(cur.data.laborDias || []).length > 0 && <Card style={{ marginTop: 8 }}>
+        <b style={{ fontSize: 13 }}>De dónde sale el labor (Turnos del día)</b>
+        {(cur.data.laborDias as any[]).slice(0, 8).map((d: any) => <div key={d.date} style={{ marginTop: 8, fontSize: 12 }}>
+          <b style={{ textTransform: 'capitalize' }}>{dow(d.date)} {fmtShort(d.date)}</b> · turnos {d.horasTurnos} h = {money(d.costoTurnos)} · repartido entre {d.limpiezasTerminadasDelDia} limpieza(s) terminada(s)
+          {d.personas.map((p: any, i: number) => <div key={i} style={{ color: p.abierto ? C.amber : C.slate, paddingLeft: 10 }}>{p.name}: {tm(p.inicio)}–{p.fin ? tm(p.fin) : 'SIN CERRAR'} · {p.h} h × ${p.rate} = {money(p.costo)}{p.abierto ? ' ⚠ turno abierto (cuenta hasta ahora si es hoy)' : ''}</div>)}</div>)}
+      </Card>}
     </>}
   </div>
 }
