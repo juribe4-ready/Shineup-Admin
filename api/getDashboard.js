@@ -800,6 +800,58 @@ async function handleNotion(req, res) {
   } catch (e) { return res.status(200).json({ configured: true, error: e.message }); }
 }
 
+// ───────── Scorecard Admin → Notion (semanal, automatico) ─────────
+// GET ?action=scorecardSync[&week=YYYY-MM-DD (lunes)][&dry=1]   · Vercel Cron: lunes 12:00 UTC (7am Columbus) → semana anterior completa
+// Upsert por título "AAAA-Wnn": si la fila existe se actualiza, si no se crea. dry=1 solo muestra lo que enviaría.
+const NOTION_SCORECARD_DB = process.env.NOTION_SCORECARD_DB || '3979a6b3e51780dcad64e060544a776c';
+async function handleScorecardSync(req, res) {
+  const token = process.env.NOTION_TOKEN;
+  const dbg = { db: NOTION_SCORECARD_DB };
+  if (!token) return res.status(200).json({ ok: false, error: 'Falta NOTION_TOKEN en Vercel', debug: dbg });
+  const secret = process.env.CRON_SECRET;
+  const auth = req.headers?.authorization;
+  if (secret && auth && auth !== `Bearer ${secret}`) return res.status(401).json({ ok: false, error: 'No autorizado' });
+  try {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const mon = /^\d{4}-\d{2}-\d{2}$/.test(req.query.week || '') ? mondayOf(req.query.week) : dAdd(mondayOf(today), -7);
+    const sun = dAdd(mon, 6);
+    if (sun >= today) return res.status(200).json({ ok: false, error: `La semana ${mon} → ${sun} todavía no termina`, debug: dbg });
+    // reutiliza el calculo del Scorecard de Admin (misma fuente que ves en pantalla)
+    const cap = { code: 200, body: null };
+    const fres = { status(c) { cap.code = c; return this; }, json(d) { cap.body = d; return this; } };
+    await handleScorecard({ query: { from: mon, to: sun, gran: 'week' } }, fres);
+    const w = cap.body?.weeks?.[0];
+    if (!w) return res.status(200).json({ ok: false, error: cap.body?.error || 'Sin datos de la semana', debug: dbg });
+    const mes = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('es-ES', { month: 'short', timeZone: 'UTC' });
+    const key = `${mon.slice(0, 4)}-W${String(isoWeekNum(mon)).padStart(2, '0')}`;
+    const title = `${key} · ${Number(mon.slice(8))} ${mes(mon)} – ${Number(sun.slice(8))} ${mes(sun)}`;
+    const num = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+    const costo = num(w.laborTurnos);
+    const props = {
+      'Semana': { title: [{ text: { content: title } }] },
+      'Ingresos': { number: num(w.ingreso) },
+      'Revenue/HH': { number: num(w.revHH) },
+      'HH Disponible': { number: num(w.capacidadH) },
+      'HH Factturable': { number: num(w.hhFact) },
+      'Incidentes': { number: num(w.nIncidentes) },
+    };
+    if (costo !== null) props['Costo directo'] = { number: costo };
+    const payload = { semana: title, from: mon, to: sun, partial: w.partial, ingreso: w.ingreso, revHH: w.revHH, capacidadH: w.capacidadH, hhFact: w.hhFact, laborTurnos: w.laborTurnos, incidentes: w.nIncidentes, turnoStart: cap.body?.turnoStart || null, warnings: cap.body?.warnings || [] };
+    if (req.query.dry === '1') return res.status(200).json({ ok: true, dry: true, payload, debug: dbg });
+    const H = { 'Authorization': `Bearer ${token}`, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' };
+    const q = await fetch(`https://api.notion.com/v1/databases/${NOTION_SCORECARD_DB}/query`, { method: 'POST', headers: H, body: JSON.stringify({ filter: { property: 'Semana', title: { starts_with: key } }, page_size: 5 }) });
+    const qj = await q.json();
+    if (!q.ok) return res.status(200).json({ ok: false, step: 'buscar fila', error: `${q.status} ${qj.message || ''}`.trim(), hint: 'Comparte la base SCORECARD con la integración (… → Conexiones) o ajusta NOTION_SCORECARD_DB', payload, debug: dbg });
+    const existing = qj.results?.[0];
+    const r = existing
+      ? await fetch(`https://api.notion.com/v1/pages/${existing.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ properties: props }) })
+      : await fetch('https://api.notion.com/v1/pages', { method: 'POST', headers: H, body: JSON.stringify({ parent: { database_id: NOTION_SCORECARD_DB }, properties: props }) });
+    const rj = await r.json();
+    if (!r.ok) return res.status(200).json({ ok: false, step: existing ? 'actualizar' : 'crear', error: `${r.status} ${rj.message || ''}`.trim(), payload, debug: dbg });
+    return res.status(200).json({ ok: true, accion: existing ? 'actualizada' : 'creada', url: rj.url, payload, debug: dbg });
+  } catch (e) { return res.status(200).json({ ok: false, error: e.message, debug: dbg }); }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -812,6 +864,7 @@ export default async function handler(req, res) {
   if (action === 'casaHist') return handleCasaHist(req, res);
   if (action === 'cascadeData') return handleCascadeData(req, res);
   if (action === 'notion') return handleNotion(req, res);
+  if (action === 'scorecardSync') return handleScorecardSync(req, res);
   if (action === 'commandTree') return handleCommandTree(req, res);
   if (action === 'metas') return handleMetas(req, res);
   if (action === 'commandDetail') return handleCommandDetail(req, res);
