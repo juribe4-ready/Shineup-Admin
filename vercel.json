@@ -3,9 +3,21 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Cross-Origin-Embedder-Policy", "value": "unsafe-none" },
-        { "key": "Cross-Origin-Opener-Policy", "value": "unsafe-none" }
+        {
+          "key": "Cross-Origin-Embedder-Policy",
+          "value": "unsafe-none"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "unsafe-none"
+        }
       ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/getDashboard?action=scorecardSync",
+      "schedule": "0 12 * * 1"
     }
   ]
 }
