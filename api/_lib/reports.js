@@ -96,8 +96,9 @@ async function loadTurnos(from, to, staff) {
     const st = Date.parse(r.fields['Inicio']); let en = r.fields['Fin'] ? Date.parse(r.fields['Fin']) : NaN;
     if (isNaN(en)) { if (day === today) en = Date.now(); else continue; }
     const h = Math.max(0, en - st) / 3600000;
-    const t = byDay[day] || (byDay[day] = { h: 0, cost: 0 });
+    const t = byDay[day] || (byDay[day] = { h: 0, cost: 0, det: [] });
     t.h += h; t.cost += h * (staff[sid].rate || 0);
+    t.det.push({ name: (staff[sid].name || '').split(' ')[0], inicio: r.fields['Inicio'], fin: r.fields['Fin'] || null, abierto: !r.fields['Fin'], h: Math.round(h * 100) / 100, rate: staff[sid].rate || 0, costo: Math.round(h * (staff[sid].rate || 0) * 100) / 100 });
   }
   return { byDay, n: tr.length };
 }
@@ -249,6 +250,8 @@ async function visitsKind(q) {
   const cl = await all(`${CLEAN}?filterByFormula=${encodeURIComponent(between('Date', from, to))}`);
   let rows = cl.map(r => toRow(r, staff, clientName, true)).filter(valid);
   allocate(rows, (await loadTurnos(from, to, staff)).byDay, staff);
+  const tinfo = (await loadTurnos(from, to, staff)).byDay;
+  const doneByDay = {}; for (const c of rows) if (c.done) doneByDay[c.date] = (doneByDay[c.date] || 0) + 1;
   const org = await loadOrigen(rows, from, to);
   if (q.origen === 'turno' || q.origen === 'otros') rows = rows.filter(c => c.origen === q.origen);
   if (q.property) rows = rows.filter(c => c.property === q.property);
@@ -258,7 +261,9 @@ async function visitsKind(q) {
   const visits = rows.slice(0, 800).map(c => ({ id: c.id, date: c.date, property: c.property, client: c.client, status: c.status, squad: c.squad, n: c.n, dur: r2(c.d), price: c.price, cost: r2(c.cost), margen: c.done && (c.d !== null || c.alloc) ? r2(c.price - c.cost) : null, src: c.alloc ? 'turnos' : 'est.', origen: c.origen,
     start: c.start, end: c.end, sched: c.sched, type: c.type, photos: c.media || [] }));
   const names = [...new Set(rows.map(c => c.client).filter(Boolean))];
-  return { body: { from, to, total, visits, debug: { origenes: org.seen, origenOk: org.ok, origenError: org.error || null, filasLeidas: cl.length, mostradas: visits.length, clientesSinNombre: names.filter(n => /^rec[A-Za-z0-9]{8,}$/.test(n)).length, clientesEjemplo: names.slice(0, 5) } } };
+  const r2d = (x) => Math.round(x * 100) / 100;
+  const laborDias = [...new Set(visits.slice(0, 40).map(v => v.date))].filter(d => tinfo[d]).map(d => ({ date: d, costoTurnos: r2d(tinfo[d].cost), horasTurnos: r2d(tinfo[d].h), limpiezasTerminadasDelDia: doneByDay[d] || 0, personas: tinfo[d].det }));
+  return { body: { from, to, total, visits, laborDias, debug: { laborDias, origenes: org.seen, origenOk: org.ok, origenError: org.error || null, filasLeidas: cl.length, mostradas: visits.length, clientesSinNombre: names.filter(n => /^rec[A-Za-z0-9]{8,}$/.test(n)).length, clientesEjemplo: names.slice(0, 5) } } };
 }
 
 // ── Comparar casas/clientes elegidos ────────────────────────────
