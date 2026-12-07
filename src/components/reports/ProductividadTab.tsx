@@ -56,13 +56,14 @@ export default function ProductividadTab({ onDebug }: { onDebug?: (d: any) => vo
         <b style={{ fontSize: 14 }}>Relleno vs STR</b>
         <p style={{ fontSize: 12, color: C.muted, margin: '2px 0 10px' }}>Cuánto deja cada segmento por hora disponible (ingreso de terminadas ÷ horas limpiando).</p>
         {(() => {
-          const g = t.sem.sums.seg
-          return <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>{(['STR', 'Deep', 'Relleno'] as const).map(k => (
+          const g = t.sem.sums.s2 || {}
+          const z = { ing: 0, limp: 0, n: 0 }
+          return <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>{(['STR', 'Relleno'] as const).map(k => { const x = g[k] || z; return (
             <div key={k} style={{ flex: 1, minWidth: 140, border: `1px solid ${C.border}`, borderRadius: 10, padding: '8px 12px' }}>
               <p style={{ fontSize: 11, color: C.muted }}>{k} · semana</p>
-              <p style={{ fontSize: 20, fontWeight: 700 }}>{g[k].limp > 0 ? `$${(g[k].ing / g[k].limp).toFixed(0)}/HH` : '—'}</p>
-              <p style={{ fontSize: 11, color: C.muted }}>${Math.round(g[k].ing).toLocaleString('en-US')} · {g[k].n} limpiezas · {h1(g[k].limp)}</p>
-            </div>))}</div>
+              <p style={{ fontSize: 20, fontWeight: 700 }}>{x.limp > 0 ? `$${(x.ing / x.limp).toFixed(0)}/HH` : '—'}</p>
+              <p style={{ fontSize: 11, color: C.muted }}>${Math.round(x.ing).toLocaleString('en-US')} · {x.n} limpiezas · {h1(x.limp)}</p>
+            </div>) })}</div>
         })()}
         <p style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Si el Relleno deja más que $0 por una hora que de otro modo está pagada y vacía, mejora el margen aunque su $/HH sea menor.</p>
       </Card>
